@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#A43E0C</item>
         <item name="android:windowBackground">#FFF0DD</item>
         <item name="android:statusBarColor">#FFF0DD</item>
         <item name="android:navigationBarColor">#FFF0DD</item>
