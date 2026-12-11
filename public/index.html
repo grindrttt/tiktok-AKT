@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fff0dd">
+  <title>tiktok AKT</title>
+  <link rel="icon" href="/akt.png">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="top" id="now">
+    <div class="brand"><img src="/akt.png" alt=""><span>tiktok <b>AKT</b></span></div>
+    <div class="top-tools"><a id="storage-switch" class="storage-switch" hidden></a><span class="connection" id="connection">Подключение…</span></div>
+  </header>
+  <main>
+    <section class="hero" aria-labelledby="now-title">
+      <div class="hero-copy">
+        <p class="eyebrow">НА ЭТОМ УСТРОЙСТВЕ</p>
+        <h1 id="now-title">Now<span>.</span></h1>
+        <p>Собирайте ролики, оставляйте заметки и настраивайте глифы.</p>
+        <a class="primary jump" href="#clip-url">Добавить ролик <span aria-hidden="true">↗</span></a>
+      </div>
+      <div class="matrix-panel">
+        <div class="matrix-label"><span><i></i> GLYPH</span><span>25 × 25</span></div>
+        <canvas id="matrix" width="300" height="300" role="img" aria-label="Точечный глиф"></canvas>
+        <div class="matrix-label matrix-foot"><span id="glyph-state">РЕЖИМ ОЖИДАНИЯ</span><span>◉</span></div>
+      </div>
+    </section>
+    <div class="workspace">
+      <section class="card" id="collection" aria-labelledby="collection-title">
+        <div class="section-title">
+          <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="7" width="14" height="12" rx="2"/><path d="M8 4h8m-6 7 4 2-4 2z"/></svg></span>
+          <h2 id="collection-title">Коллекция</h2><span class="count" id="count" aria-label="Сохранено роликов">0</span>
+        </div>
+        <form id="add-form">
+          <label for="clip-url">Ссылка TikTok</label>
+          <div class="form-row"><input id="clip-url" name="url" type="url" placeholder="https://www.tiktok.com/…" maxlength="2048" required><button class="primary" type="submit">Сохранить</button></div>
+          <label for="note">Заметка</label>
+          <input id="note" name="note" placeholder="Что хочется запомнить?" maxlength="180">
+        </form>
+        <p id="status" class="status" role="status" hidden></p>
+        <div class="search" id="search-wrap" hidden><label for="search">Поиск по коллекции</label><input id="search" type="search" placeholder="Автор, ссылка или заметка"></div>
+        <div id="clips" class="clips"></div>
+      </section>
+      <section class="card" id="lab" aria-labelledby="lab-title">
+        <div class="section-title">
+          <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5h.01M12 5h.01M19 5h.01M5 12h.01M12 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01" stroke-width="3.5"/></svg></span>
+          <h2 id="lab-title">Глифы</h2>
+        </div>
+        <label for="glyph-mode">Рисунок</label>
+        <select id="glyph-mode"><option value="orbit">Орбита</option><option value="signal">Сигнал</option><option value="heart">Сердце</option></select>
+        <label class="toggle"><span>Отклик при сохранении</span><input id="pulse" type="checkbox" checked></label>
+        <form class="timer" id="timer-form">
+          <label for="seconds">Таймер на глифе</label>
+          <div class="form-row"><input id="seconds" type="number" value="30" min="1" max="300" aria-describedby="timer-help" required><button id="timer-toggle" type="submit">Старт</button></div>
+          <small id="timer-help">От 1 до 300 секунд</small>
+          <p id="timer-status" role="status" hidden></p>
+        </form>
+      </section>
+    </div>
+  </main>
+  <footer id="about"><span>tiktok AKT · 0.1.0</span><details id="thanks"><summary>Благодарности</summary><p>Спасибо друзьям, авторам независимых проектов и сообществу. Ваши идеи вдохновили AKT.</p></details></footer>
+  <nav class="dock" aria-label="Разделы AKT">
+    <a href="#now"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 10 8-6 8 6v10H4zM10 20v-6h4v6"/></svg><span>Now</span></a>
+    <a href="#collection"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="7" width="14" height="12" rx="2"/><path d="M8 4h8m-6 7 4 2-4 2z"/></svg><span>Коллекция</span></a>
+    <a class="dock-add" href="#clip-url"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><span>Добавить</span></a>
+    <a href="#lab"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h.01M12 5h.01M19 5h.01M5 12h.01M12 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01" stroke-width="3.5"/></svg><span>Глифы</span></a>
+    <a id="about-link" href="#about"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 11v5m0-8h.01"/></svg><span>О проекте</span></a>
+  </nav>
+  <dialog id="player"><div class="dialog-head"><h2>Просмотр ролика</h2><form method="dialog"><button aria-label="Закрыть">✕</button></form></div><div id="player-body"></div></dialog>
+</body>
+</html>
