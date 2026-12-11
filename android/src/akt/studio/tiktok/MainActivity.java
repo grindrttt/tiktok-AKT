@@ -2,132 +2,358 @@ package akt.studio.tiktok;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
-import android.graphics.Bitmap;
+import android.database.sqlite.SQLiteException;
 import android.net.Uri;
 import android.os.Bundle;
-import android.webkit.WebChromeClient;
-import android.webkit.WebResourceError;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.view.Window;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collections;
-import org.json.JSONObject;
+import java.util.List;
 
 public final class MainActivity extends Activity {
-    private static final String HOME = "https://akt.local/index.html";
-    private static final String PC = "http://127.0.0.1:4178/";
-    private static final String CSP = "default-src 'self'; frame-src https://www.tiktok.com; base-uri 'none'; form-action 'self'";
-    private WebView web;
-    private String pendingShare;
-    private boolean loaded;
+    private enum Page { NOW, COLLECTION, GLYPHS, SETTINGS }
 
-    @Override public void onCreate(Bundle state) {
-        super.onCreate(state);
-        pendingShare = sharedText(getIntent());
-        web = new WebView(this);
-        web.setBackgroundColor(0xfffff0dd);
-        setContentView(web);
-        WebSettings settings = web.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setAllowFileAccess(false);
-        settings.setAllowContentAccess(false);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setSupportMultipleWindows(false);
-        settings.setUserAgentString(settings.getUserAgentString() + " AKT-Android/0.1");
-        web.setWebChromeClient(new WebChromeClient());
-        web.setWebViewClient(new WebViewClient() {
-            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                Uri url = request.getUrl();
-                if (!"akt.local".equals(url.getHost())) return null;
-                String path = url.getPath();
-                String mime = mimeType(path);
-                if (!"https".equals(url.getScheme()) || mime == null) return missing();
-                try {
-                    return new WebResourceResponse(mime, "image/png".equals(mime) ? null : "UTF-8", 200, "OK",
-                        Collections.singletonMap("Content-Security-Policy", CSP), getAssets().open(path.substring(1)));
-                } catch (IOException error) {
-                    return missing();
-                }
-            }
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final FocusTimer timer = new FocusTimer();
+    private final CollectionViewState collection = new CollectionViewState();
+    private final Runnable tick = this::timerTick;
+    private List<Clip> clips = Collections.emptyList();
+    private AppPrefs prefs;
+    private ClipStore store;
+    private LegacyMigration migration;
+    private BackupTransfer transfer;
+    private AktUi ui;
+    private GlyphScreen glyph;
+    private Page page = Page.NOW;
+    private boolean foreground;
 
-            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                if (!request.isForMainFrame()) return false;
-                Uri url = request.getUrl();
-                if (HOME.equals(url.toString())) return false;
-                if (PC.equals(url.toString())) return !request.hasGesture();
-                String host = url.getHost();
-                if ("https".equals(url.getScheme()) && ("www.tiktok.com".equals(host) || "tiktok.com".equals(host)
-                        || "m.tiktok.com".equals(host) || "vm.tiktok.com".equals(host) || "vt.tiktok.com".equals(host))) {
-                    try {
-                        startActivity(new Intent(Intent.ACTION_VIEW, url));
-                    } catch (ActivityNotFoundException error) {
-                        Toast.makeText(MainActivity.this, "Не найдено приложение для открытия ссылки", Toast.LENGTH_SHORT).show();
-                    }
-                }
-                return true;
-            }
-
-            @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
-                loaded = false;
-            }
-
-            @Override public void onPageFinished(WebView view, String url) {
-                if (HOME.equals(url) || PC.equals(url)) {
-                    loaded = true;
-                    deliverShare();
-                }
-            }
-
-            @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (request.isForMainFrame() && PC.equals(request.getUrl().toString())) {
-                    Toast.makeText(MainActivity.this, "Проверьте сервер на ПК и проброс порта через ADB", Toast.LENGTH_LONG).show();
-                    view.loadUrl(HOME);
-                }
-            }
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        prefs = new AppPrefs(this);
+        store = new ClipStore(this);
+        migration = new LegacyMigration(this, prefs, store);
+        transfer = new BackupTransfer(this);
+        if (saved != null) restoreScreen(saved);
+        if (prefs.data.getInt("timer-boot", -2) == bootCount()) {
+            timer.restore(prefs.lastDuration(), prefs.data.getLong("timer-end", 0), SystemClock.elapsedRealtime());
+        }
+        refreshData();
+        applyTheme();
+        migration.start(count -> {
+            if (count == 0) return;
+            refreshData();
+            render();
+            message("Перенесено из предыдущей версии: " + count);
         });
-        web.loadUrl(HOME);
+        if (saved == null) sharedIntent(getIntent());
+    }
+
+    private void restoreScreen(Bundle saved) {
+        page = Page.values()[saved.getInt("page", Page.NOW.ordinal())];
+        collection.filter = CollectionViewState.Filter.values()[saved.getInt("filter", 0)];
+        collection.sort = CollectionViewState.Sort.values()[saved.getInt("sort", 0)];
+        collection.query = saved.getString("query", "");
+        collection.tag = saved.getString("tag", "");
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putInt("page", page.ordinal());
+        state.putInt("filter", collection.filter.ordinal());
+        state.putInt("sort", collection.sort.ordinal());
+        state.putString("query", collection.query);
+        state.putString("tag", collection.tag);
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        pendingShare = sharedText(intent);
-        deliverShare();
+        setIntent(intent);
+        sharedIntent(intent);
     }
 
-    private void deliverShare() {
-        if (!loaded || pendingShare == null) return;
-        String argument = JSONObject.quote(pendingShare);
-        web.evaluateJavascript("if (window.aktShare) window.aktShare(" + argument + "); else window.aktIncoming = " + argument, null);
-        pendingShare = null;
+    private void sharedIntent(Intent intent) {
+        if (!Intent.ACTION_SEND.equals(intent.getAction())) return;
+        ClipLink link = ClipLink.fromText(intent.getCharSequenceExtra(Intent.EXTRA_TEXT));
+        if (link == null) {
+            message("В отправленном тексте нет подходящей ссылки TikTok.");
+            return;
+        }
+        Clip existing = findClip(link.key);
+        new ClipEditor(this, ui).show(existing, link);
     }
 
-    private static String sharedText(Intent intent) {
-        if (!Intent.ACTION_SEND.equals(intent.getAction())) return null;
-        CharSequence value = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
-        return value == null ? null : value.subSequence(0, Math.min(8192, value.length())).toString();
+    void applyTheme() {
+        ui = new AktUi(this, prefs.dark(this));
+        Window window = getWindow();
+        window.setStatusBarColor(ui.background);
+        window.setNavigationBarColor(ui.background);
+        window.getDecorView().setSystemUiVisibility(ui.dark ? 0
+            : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        render();
     }
 
-    private static String mimeType(String path) {
-        if (path == null) return null;
-        switch (path) {
-            case "/index.html": return "text/html";
-            case "/style.css": return "text/css";
-            case "/akt.png": return "image/png";
-            case "/app.js":
-            case "/glyph.js":
-            case "/clips.mjs": return "text/javascript";
-            default: return null;
+    private void render() {
+        LinearLayout root = ui.column();
+        root.setBackgroundColor(ui.background);
+        root.setFocusableInTouchMode(true);
+        ui.stack(root, brandBar(), 0);
+        View screen;
+        glyph = null;
+        switch (page) {
+            case COLLECTION:
+                screen = new CollectionScreen(this, ui, collection, clips).view();
+                break;
+            case GLYPHS:
+                glyph = new GlyphScreen(this, ui, prefs, timer);
+                screen = glyph.studio();
+                break;
+            case SETTINGS:
+                screen = new SettingsScreen(this, ui, prefs).view();
+                break;
+            default:
+                glyph = new GlyphScreen(this, ui, prefs, timer);
+                int queued = 0;
+                for (Clip clip : clips) if (!clip.watched) queued++;
+                screen = glyph.now(clips.size(), queued);
+        }
+        root.addView(screen, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout.LayoutParams dock = new LinearLayout.LayoutParams(-1, -2);
+        dock.setMargins(ui.dp(10), ui.dp(3), ui.dp(10), ui.dp(8));
+        root.addView(dockBar(), dock);
+        setContentView(root);
+        root.requestFocus();
+    }
+
+    private LinearLayout brandBar() {
+        LinearLayout bar = ui.row();
+        bar.setPadding(ui.dp(15), ui.dp(7), ui.dp(15), ui.dp(5));
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.akt);
+        icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        icon.setBackground(ui.shape(ui.tint, 0x00000000, 9));
+        icon.setClipToOutline(true);
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        bar.addView(icon, new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34)));
+        TextView title = ui.heading("tiktok AKT", 18);
+        LinearLayout.LayoutParams words = new LinearLayout.LayoutParams(0, -2, 1);
+        words.setMarginStart(ui.dp(9));
+        bar.addView(title, words);
+        TextView counter = ui.mono("0.2.0", ui.secondary);
+        counter.setGravity(Gravity.END);
+        bar.addView(counter);
+        return bar;
+    }
+
+    private LinearLayout dockBar() {
+        LinearLayout dock = ui.row();
+        dock.setBackground(ui.shape(ui.tint, ui.outline, 19));
+        ui.pad(dock, 4);
+        ui.shareRow(dock, ui.navigation("Now", AktIcon.Shape.NOW, page == Page.NOW, false, () -> navigate(Page.NOW)), 0);
+        ui.shareRow(dock, ui.navigation("Коллекция", AktIcon.Shape.COLLECTION, page == Page.COLLECTION, false, this::showCollection), 2);
+        ui.shareRow(dock, ui.navigation("Добавить", AktIcon.Shape.PLUS, false, true, this::addClip), 2);
+        ui.shareRow(dock, ui.navigation("Глифы", AktIcon.Shape.GLYPH, page == Page.GLYPHS, false, this::showGlyphs), 2);
+        ui.shareRow(dock, ui.navigation("Настройки", AktIcon.Shape.SETTINGS, page == Page.SETTINGS, false, () -> navigate(Page.SETTINGS)), 2);
+        return dock;
+    }
+
+    private void navigate(Page target) {
+        if (getCurrentFocus() != null) hideKeyboard(getCurrentFocus());
+        page = target;
+        render();
+    }
+
+    void showCollection() { navigate(Page.COLLECTION); }
+    void showGlyphs() { navigate(Page.GLYPHS); }
+    void addClip() { new ClipEditor(this, ui).show(null, null); }
+
+    Clip findClip(String key) {
+        for (Clip clip : clips) if (clip.link.key.equals(key)) return clip;
+        return null;
+    }
+
+    private void refreshData() {
+        try {
+            clips = store.all();
+        } catch (SQLiteException error) {
+            message("Не удалось прочитать коллекцию AKT.");
         }
     }
 
-    private static WebResourceResponse missing() {
-        return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", null, new ByteArrayInputStream(new byte[0]));
+    boolean saveClip(Clip clip, boolean added) {
+        try {
+            store.save(clip, added);
+            refreshData();
+            render();
+            if (added && prefs.pulse() && glyph != null) glyph.animate(GlyphEngine.Signal.SAVED);
+            message(added ? "Ролик сохранён." : "Запись обновлена.");
+            return true;
+        } catch (android.database.sqlite.SQLiteConstraintException error) {
+            refreshData();
+            message("Эта ссылка уже есть в коллекции.");
+            return false;
+        } catch (SQLiteException error) {
+            message(clips.size() >= ClipStore.CAPACITY ? "Коллекция достигла 5000 записей." : "Сохранение не удалось.");
+            return false;
+        }
+    }
+
+    void showClip(Clip clip) {
+        List<String> options = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        if (clip.link.canEmbed()) addAction(options, actions, "Смотреть в AKT", () -> play(clip));
+        addAction(options, actions, "Открыть в TikTok", () -> PlayerActivity.openInTikTok(this, clip.link));
+        addAction(options, actions, "Изменить название или заметку", () -> new ClipEditor(this, ui).show(clip, null));
+        addAction(options, actions, clip.pinned ? "Убрать из избранного" : "В избранное",
+            () -> saveClip(clip.withPinned(!clip.pinned, System.currentTimeMillis()), false));
+        addAction(options, actions, clip.watched ? "Вернуть в список просмотра" : "Отметить просмотренным",
+            () -> saveClip(clip.withWatched(!clip.watched, System.currentTimeMillis()), false));
+        addAction(options, actions, "Скопировать ссылку", () -> copy(clip.link));
+        addAction(options, actions, "Поделиться ссылкой", () -> share(clip.link));
+        addAction(options, actions, "Убрать из коллекции", () -> confirmRemoval(clip));
+        ui.alert().setTitle(clip.displayTitle()).setItems(options.toArray(new String[0]), (dialog, index) -> actions.get(index).run())
+            .setNegativeButton("Закрыть", null).show();
+    }
+
+    private static void addAction(List<String> labels, List<Runnable> actions, String label, Runnable action) {
+        labels.add(label);
+        actions.add(action);
+    }
+
+    private void play(Clip clip) {
+        startActivity(new Intent(this, PlayerActivity.class).putExtra("url", clip.link.url));
+    }
+
+    private void copy(ClipLink link) {
+        ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("TikTok", link.url));
+            if (android.os.Build.VERSION.SDK_INT <= 32) message("Ссылка скопирована.");
+        }
+    }
+
+    private void share(ClipLink link) {
+        Intent share = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link.url);
+        startActivity(Intent.createChooser(share, "Поделиться ссылкой"));
+    }
+
+    private void confirmRemoval(Clip clip) {
+        ui.alert().setTitle("Убрать запись из коллекции?").setMessage(clip.displayTitle())
+            .setNegativeButton("Отмена", null).setPositiveButton("Убрать", (dialog, which) -> {
+                try {
+                    if (store.remove(clip.link.key)) {
+                        refreshData();
+                        render();
+                        message("Запись убрана из коллекции.");
+                    }
+                } catch (SQLiteException error) {
+                    message("Удалить запись не удалось.");
+                }
+            }).show();
+    }
+
+    void startTimer(int seconds) {
+        timer.start(seconds, SystemClock.elapsedRealtime());
+        prefs.lastDuration(seconds);
+        persistTimer();
+        handler.removeCallbacks(tick);
+        timerTick();
+    }
+
+    void stopTimer() {
+        timer.stop();
+        handler.removeCallbacks(tick);
+        persistTimer();
+        if (glyph != null) glyph.refresh();
+        message("Таймер остановлен.");
+    }
+
+    private void timerTick() {
+        if (timer.finishIfDue(SystemClock.elapsedRealtime())) {
+            persistTimer();
+            if (glyph != null) glyph.animate(GlyphEngine.Signal.DONE);
+            message("Время вышло.");
+        }
+        if (glyph != null) glyph.refresh();
+        if (timer.running() && foreground) handler.postDelayed(tick, 160L);
+    }
+
+    private void persistTimer() {
+        prefs.data.edit().putInt("timer-boot", bootCount()).putLong("timer-end", timer.deadline()).apply();
+    }
+
+    private int bootCount() {
+        return Settings.Global.getInt(getContentResolver(), Settings.Global.BOOT_COUNT, -1);
+    }
+
+    void chooseExport() { openPicker(BackupTransfer.exportIntent(), BackupTransfer.EXPORT); }
+    void chooseImport() { openPicker(BackupTransfer.importIntent(), BackupTransfer.IMPORT); }
+
+    private void openPicker(Intent intent, int request) {
+        try {
+            startActivityForResult(intent, request);
+        } catch (ActivityNotFoundException error) {
+            message("На этом устройстве нет файлового менеджера для этой операции.");
+        }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (result != RESULT_OK || data == null || request != BackupTransfer.IMPORT && request != BackupTransfer.EXPORT) return;
+        Uri location = data.getData();
+        if (location == null) return;
+        transfer.run(request, location, (count, text) -> {
+            if (isDestroyed() || isFinishing()) return;
+            if (request == BackupTransfer.IMPORT && count > 0) {
+                refreshData();
+                render();
+            }
+            message(text);
+        });
+    }
+
+    void hideKeyboard(View view) {
+        InputMethodManager keyboard = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (keyboard != null) keyboard.hideSoftInputFromWindow(view.getWindowToken(), 0);
+        view.clearFocus();
+    }
+
+    void message(String text) { Toast.makeText(this, text, Toast.LENGTH_SHORT).show(); }
+
+    @Override protected void onResume() {
+        super.onResume();
+        foreground = true;
+        timerTick();
+    }
+
+    @Override protected void onPause() {
+        foreground = false;
+        handler.removeCallbacks(tick);
+        super.onPause();
+    }
+
+    @Override public void onBackPressed() {
+        if (page == Page.NOW) super.onBackPressed();
+        else navigate(Page.NOW);
+    }
+
+    @Override protected void onDestroy() {
+        migration.close();
+        store.close();
+        super.onDestroy();
     }
 }
