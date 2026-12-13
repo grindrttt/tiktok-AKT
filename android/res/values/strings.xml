@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">TikTok AKT</string>
+    <string name="akt_settings">Настройки %1$s</string>
+    <string name="akt_version">0.3.0</string>
+</resources>
