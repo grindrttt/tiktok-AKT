@@ -14,7 +14,7 @@ $jdkPath = (Resolve-Path -LiteralPath $Jdk).Path
 $tools = Join-Path $sdkPath 'build-tools/36.0.0'
 $android = Join-Path $sdkPath 'platforms/android-36/android.jar'
 $BuildDir = [IO.Path]::GetFullPath($BuildDir)
-if (-not $Apk) { $Apk = Join-Path $BuildDir 'tiktok-AKT-0.2.0.apk' }
+if (-not $Apk) { $Apk = Join-Path $BuildDir 'TikTok-AKT-0.3.0.apk' }
 $Apk = [IO.Path]::GetFullPath($Apk)
 $createdKey = -not $SigningKey
 if ($createdKey) { $SigningKey = Join-Path $BuildDir 'debug.jks' }
@@ -47,8 +47,9 @@ try {
         '--java', $java, '-o', $base, $resources)
     $sources = @(Get-ChildItem -LiteralPath "$PSScriptRoot/android/src", $java -Recurse -Filter '*.java' -File | ForEach-Object FullName)
     Invoke-BuildTool "$jdkPath/bin/javac.exe" (@('-encoding', 'UTF-8', '--release', '8', '-classpath', $android, '-d', $classes) + $sources)
-    $compiled = @(Get-ChildItem -LiteralPath $classes -Recurse -Filter '*.class' -File | ForEach-Object FullName)
-    Invoke-BuildTool "$tools/d8.bat" (@('--lib', $android, '--min-api', '26', '--output', $tempRoot) + $compiled)
+    $compiled = Join-Path $tempRoot 'compiled.jar'
+    Invoke-BuildTool "$jdkPath/bin/jar.exe" @('cf', $compiled, '-C', $classes, '.')
+    Invoke-BuildTool "$tools/d8.bat" @('--lib', $android, '--min-api', '26', '--output', $tempRoot, $compiled)
     Invoke-BuildTool "$jdkPath/bin/jar.exe" @('uf', $base, '-C', $tempRoot, 'classes.dex')
     Invoke-BuildTool "$tools/zipalign.exe" @('-f', '4', $base, $unsigned)
     if (-not (Test-Path -LiteralPath $SigningKey -PathType Leaf)) {
