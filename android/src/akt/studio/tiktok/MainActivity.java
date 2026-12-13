@@ -26,6 +26,7 @@ import java.util.Collections;
 import java.util.List;
 
 public final class MainActivity extends Activity {
+    static final String DEFAULT_TABS = "now,collection,add,glyphs,settings";
     private enum Page { NOW, COLLECTION, GLYPHS, SETTINGS }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -49,6 +50,13 @@ public final class MainActivity extends Activity {
         migration = new LegacyMigration(this, prefs, store);
         transfer = new BackupTransfer(this);
         if (saved != null) restoreScreen(saved);
+        else {
+            ModState state = new ModState(this);
+            String start = state.value("navigation.start");
+            if (start.equals("Коллекция") && state.tabs().contains("collection")) page = Page.COLLECTION;
+            if (start.equals("Глифы") && state.tabs().contains("glyphs")) page = Page.GLYPHS;
+            if (start.equals("Настройки")) page = Page.SETTINGS;
+        }
         if (prefs.data.getInt("timer-boot", -2) == bootCount()) {
             timer.restore(prefs.lastDuration(), prefs.data.getLong("timer-end", 0), SystemClock.elapsedRealtime());
         }
@@ -98,7 +106,7 @@ public final class MainActivity extends Activity {
     }
 
     void applyTheme() {
-        ui = new AktUi(this, prefs.dark(this));
+        ui = AktUi.withState(this, new ModState(this));
         Window window = getWindow();
         window.setStatusBarColor(ui.background);
         window.setNavigationBarColor(ui.background);
@@ -135,12 +143,14 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams dock = new LinearLayout.LayoutParams(-1, -2);
         dock.setMargins(ui.dp(10), ui.dp(3), ui.dp(10), ui.dp(8));
         root.addView(dockBar(), dock);
+        ui.fitSystemBars(root);
         setContentView(root);
         root.requestFocus();
     }
 
     private LinearLayout brandBar() {
         LinearLayout bar = ui.row();
+        bar.setBackground(ui.brandPanel());
         bar.setPadding(ui.dp(15), ui.dp(7), ui.dp(15), ui.dp(5));
         ImageView icon = new ImageView(this);
         icon.setImageResource(R.drawable.akt);
@@ -149,11 +159,11 @@ public final class MainActivity extends Activity {
         icon.setClipToOutline(true);
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         bar.addView(icon, new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34)));
-        TextView title = ui.heading("tiktok AKT", 18);
+        TextView title = ui.heading(getString(R.string.app_name), 18);
         LinearLayout.LayoutParams words = new LinearLayout.LayoutParams(0, -2, 1);
         words.setMarginStart(ui.dp(9));
         bar.addView(title, words);
-        TextView counter = ui.mono("0.2.0", ui.secondary);
+        TextView counter = ui.mono(getString(R.string.akt_version), ui.secondary);
         counter.setGravity(Gravity.END);
         bar.addView(counter);
         return bar;
@@ -161,13 +171,20 @@ public final class MainActivity extends Activity {
 
     private LinearLayout dockBar() {
         LinearLayout dock = ui.row();
-        dock.setBackground(ui.shape(ui.tint, ui.outline, 19));
+        dock.setBackground(ui.dockPanel());
         ui.pad(dock, 4);
-        ui.shareRow(dock, ui.navigation("Now", AktIcon.Shape.NOW, page == Page.NOW, false, () -> navigate(Page.NOW)), 0);
-        ui.shareRow(dock, ui.navigation("Коллекция", AktIcon.Shape.COLLECTION, page == Page.COLLECTION, false, this::showCollection), 2);
-        ui.shareRow(dock, ui.navigation("Добавить", AktIcon.Shape.PLUS, false, true, this::addClip), 2);
-        ui.shareRow(dock, ui.navigation("Глифы", AktIcon.Shape.GLYPH, page == Page.GLYPHS, false, this::showGlyphs), 2);
-        ui.shareRow(dock, ui.navigation("Настройки", AktIcon.Shape.SETTINGS, page == Page.SETTINGS, false, () -> navigate(Page.SETTINGS)), 2);
+        for (String id : new ModState(this).tabs().split(",")) {
+            View destination;
+            switch (id) {
+                case "now": destination = ui.navigation("Now", AktIcon.Shape.NOW, page == Page.NOW, false, () -> navigate(Page.NOW)); break;
+                case "collection": destination = ui.navigation("Коллекция", AktIcon.Shape.COLLECTION, page == Page.COLLECTION, false, this::showCollection); break;
+                case "add": destination = ui.navigation("Добавить", AktIcon.Shape.PLUS, false, true, this::addClip); break;
+                case "glyphs": destination = ui.navigation("Глифы", AktIcon.Shape.GLYPH, page == Page.GLYPHS, false, this::showGlyphs); break;
+                case "settings": destination = ui.navigation("Настройки", AktIcon.Shape.SETTINGS, page == Page.SETTINGS, false, () -> navigate(Page.SETTINGS)); break;
+                default: continue;
+            }
+            ui.shareRow(dock, destination, dock.getChildCount() == 0 ? 0 : 2);
+        }
         return dock;
     }
 
@@ -337,6 +354,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         foreground = true;
+        if (page == Page.SETTINGS) applyTheme();
         timerTick();
     }
 
@@ -348,7 +366,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (page == Page.NOW) super.onBackPressed();
-        else navigate(Page.NOW);
+        else navigate(new ModState(this).tabs().contains("now") ? Page.NOW : Page.SETTINGS == page ? Page.NOW : Page.SETTINGS);
     }
 
     @Override protected void onDestroy() {

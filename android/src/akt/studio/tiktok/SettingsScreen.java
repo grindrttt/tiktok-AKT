@@ -24,6 +24,8 @@ final class SettingsScreen {
         LinearLayout page = ui.column();
         ui.pad(page, 14);
         ui.stack(page, ui.heading("Настройки", 27), 0);
+        ui.stack(page, ui.button(activity.getString(R.string.akt_settings, activity.getString(R.string.app_name)), true,
+            () -> activity.startActivity(new android.content.Intent(activity, ModActivity.class))), 10);
         ui.stack(page, appearance(), 12);
         ui.stack(page, backups(), 12);
         ui.stack(page, about(), 12);
@@ -51,8 +53,8 @@ final class SettingsScreen {
 
     private LinearLayout about() {
         LinearLayout card = ui.card();
-        ui.stack(card, ui.heading("tiktok AKT", 20), 0);
-        TextView version = ui.mono("ВЕРСИЯ 0.2.0", ui.accent);
+        ui.stack(card, ui.heading(activity.getString(R.string.app_name), 20), 0);
+        TextView version = ui.mono(activity.getString(R.string.akt_version), ui.accent);
         ui.stack(card, version, 2);
         ui.stack(card, ui.text("Коллекция работает локально. Для просмотра поста AKT открывает плеер TikTok, которому нужен интернет.", 14, ui.secondary), 8);
         ui.stack(card, ui.button("Благодарности", false, () -> ui.alert().setTitle("Благодарности")

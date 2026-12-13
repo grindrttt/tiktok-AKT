@@ -32,18 +32,63 @@ final class AktUi {
     final int accent;
     final int strong;
     final int outline;
+    private final int radius, stroke, buttonSize;
 
     AktUi(Context context, boolean dark) {
+        this(context, dark, 0, 0, 20, 1, 48);
+    }
+
+    static AktUi withState(Context context, ModState state) {
+        return withState(context, state, 0);
+    }
+
+    static AktUi withState(Context context, ModState state, int frame) {
+        boolean dark = state.night() || new AppPrefs(context).dark(context);
+        int accent = frame != 0 ? frame : Color.parseColor(state.value(dark ? "accent.dark" : "accent"));
+        if (frame == 0 && android.os.Build.VERSION.SDK_INT >= 31 && state.enabled("accent.system")) {
+            accent = context.getColor(dark ? android.R.color.system_accent1_200 : android.R.color.system_accent1_700);
+        }
+        return new AktUi(context, dark, accent, Integer.parseInt(state.value("appearance.surfaceTint")),
+            Integer.parseInt(state.value("appearance.radius")), Integer.parseInt(state.value("appearance.stroke")),
+            Integer.parseInt(state.value("appearance.buttonSize")));
+    }
+
+    private AktUi(Context context, boolean dark, int selectedColor, int surfaceTint, int radius, int stroke, int buttonSize) {
         this.context = context;
         this.dark = dark;
         background = dark ? 0xff181411 : 0xfffff0dd;
-        surface = dark ? 0xff261e18 : 0xfffffaf2;
+        int baseSurface = dark ? 0xff261e18 : 0xfffffaf2;
+        surface = surfaceTint == 0 ? baseSurface : mix(baseSurface, selectedColor, surfaceTint, 100);
         tint = dark ? 0xff3d261a : 0xffffe0c4;
         foreground = dark ? 0xfffff0e2 : 0xff3b2116;
         secondary = dark ? 0xffd0ad96 : 0xff72503b;
-        accent = dark ? 0xffffa773 : 0xffa43e0c;
-        strong = dark ? 0xffffaa71 : 0xffa43e0c;
+        accent = legibleColor(selectedColor == 0 ? dark ? 0xffffa773 : 0xffa43e0c : selectedColor, surface);
+        strong = selectedColor == 0 ? accent : selectedColor;
         outline = dark ? 0xff684938 : 0xffdfa987;
+        this.radius = radius;
+        this.stroke = stroke;
+        this.buttonSize = buttonSize;
+    }
+
+    static int legibleColor(int desired, int background) {
+        if (ratio(desired, background) >= 4.5) return desired;
+        int destination = ratio(Color.BLACK, background) >= ratio(Color.WHITE, background) ? Color.BLACK : Color.WHITE;
+        for (int step = 1; step <= 20; step++) {
+            int shade = mix(desired, destination, step, 20);
+            if (ratio(shade, background) >= 4.5) return shade;
+        }
+        return destination;
+    }
+
+    private static int mix(int from, int to, int amount, int scale) {
+        return Color.rgb((Color.red(from) * (scale - amount) + Color.red(to) * amount) / scale,
+            (Color.green(from) * (scale - amount) + Color.green(to) * amount) / scale,
+            (Color.blue(from) * (scale - amount) + Color.blue(to) * amount) / scale);
+    }
+
+    private static double ratio(int a, int b) {
+        double x = Color.luminance(a), y = Color.luminance(b);
+        return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
     }
 
     int dp(float value) {
@@ -78,14 +123,14 @@ final class AktUi {
         button.setAllCaps(false);
         button.setText(text);
         button.setTextSize(14);
-        button.setTextColor(primary ? dark ? 0xff28150d : Color.WHITE : foreground);
+        button.setTextColor(primary ? legibleColor(dark ? 0xff28150d : Color.WHITE, strong) : foreground);
         button.setGravity(Gravity.CENTER);
         button.setPadding(dp(9), dp(6), dp(9), dp(6));
-        button.setMinimumHeight(dp(48));
+        button.setMinimumHeight(dp(buttonSize));
         button.setMinimumWidth(dp(48));
         button.setMinWidth(dp(48));
         button.setStateListAnimator(null);
-        button.setBackground(ripple(primary ? strong : tint, primary ? strong : outline, 14));
+        button.setBackground(ripple(primary ? strong : tint, primary ? strong : outline, primary ? 32 : 20));
         button.setOnClickListener(v -> action.run());
         return button;
     }
@@ -96,12 +141,32 @@ final class AktUi {
         button.setPadding(dp(2), dp(6), dp(2), dp(5));
         button.setMaxLines(2);
         button.setSelected(selected);
-        if (!primary) button.setBackground(ripple(selected ? surface : tint, Color.TRANSPARENT, 13));
-        int iconColor = primary ? dark ? 0xff28150d : Color.WHITE : accent;
+        if (!primary) {
+            button.setBackground(ripple(selected ? surface : Color.TRANSPARENT, Color.TRANSPARENT, 24));
+            button.setTextColor(legibleColor(foreground, selected ? surface : dockColor()));
+        }
+        int iconColor = primary ? legibleColor(Color.WHITE, strong) : legibleColor(accent, selected ? surface : dockColor());
         AktIcon drawable = new AktIcon(icon, iconColor, dp(21));
         button.setCompoundDrawablesWithIntrinsicBounds(null, drawable, null, null);
         button.setCompoundDrawablePadding(dp(2));
         return button;
+    }
+
+    GradientDrawable brandPanel() {
+        int end = mix(surface, strong, dark ? 24 : 34, 100);
+        GradientDrawable panel = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[]{surface, tint, end});
+        panel.setCornerRadius(dp(radius));
+        if (stroke > 0) panel.setStroke(dp(stroke), outline);
+        return panel;
+    }
+
+    GradientDrawable dockPanel() {
+        return shape(dockColor(), outline, 32);
+    }
+
+    private int dockColor() {
+        return mix(tint, strong, dark ? 18 : 28, 100);
     }
 
     EditText input(String hint, String value, int maxLength, int type) {
@@ -127,7 +192,7 @@ final class AktUi {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(color);
         drawable.setCornerRadius(dp(radius));
-        if (stroke != Color.TRANSPARENT) drawable.setStroke(Math.max(1, dp(1)), stroke);
+        if (stroke != Color.TRANSPARENT && this.stroke > 0) drawable.setStroke(Math.max(1, dp(this.stroke)), stroke);
         return drawable;
     }
 
@@ -151,7 +216,7 @@ final class AktUi {
 
     LinearLayout card() {
         LinearLayout card = column();
-        card.setBackground(shape(surface, outline, 20));
+        card.setBackground(shape(surface, outline, radius));
         pad(card, 14);
         return card;
     }
@@ -159,6 +224,19 @@ final class AktUi {
     void pad(View view, int value) {
         int inset = dp(value);
         view.setPadding(inset, inset, inset, inset);
+    }
+
+    void fitSystemBars(View view) {
+        if (android.os.Build.VERSION.SDK_INT < 35 || !(context instanceof android.app.Activity)) return;
+        ((android.app.Activity) context).getWindow().setDecorFitsSystemWindows(false);
+        int left = view.getPaddingLeft(), top = view.getPaddingTop();
+        int right = view.getPaddingRight(), bottom = view.getPaddingBottom();
+        view.setOnApplyWindowInsetsListener((target, insets) -> {
+            android.graphics.Insets away = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
+            target.setPadding(left + away.left, top + away.top, right + away.right, bottom + away.bottom);
+            return android.view.WindowInsets.CONSUMED;
+        });
     }
 
     void stack(LinearLayout parent, View child, int top) {

@@ -16,8 +16,10 @@ final class AppPrefs {
     }
 
     final SharedPreferences data;
+    private final Context dataContext;
 
     AppPrefs(Context context) {
+        dataContext = context.getApplicationContext();
         data = context.getSharedPreferences("akt-app", Context.MODE_PRIVATE);
     }
 
@@ -51,11 +53,11 @@ final class AppPrefs {
     }
 
     boolean reduceMotion() {
-        return data.getBoolean("reduce-motion", false);
+        return new ModState(dataContext).enabled("ui.reduceMotion");
     }
 
     void reduceMotion(boolean enabled) {
-        data.edit().putBoolean("reduce-motion", enabled).apply();
+        new ModState(dataContext).setting("ui.reduceMotion", Boolean.toString(enabled));
     }
 
     int lastDuration() {
