@@ -1,0 +1,20 @@
+TikTok AKT 1.0.0 — сборка патча для TikTok 47.9.1
+
+1. Распакуйте TikTok-AKT-1.0.0-host-source.zip.
+2. Откройте PowerShell в распакованной папке TikTok-AKT.
+3. Подставьте ваши пути к APK, Android SDK, JDK и Python:
+
+./host/build-host.ps1 -HostApk 'C:/build/tiktok-47.9.1.apk' -Sdk 'C:/Android/Sdk' -Jdk 'C:/Java/jdk-17' -Python 'C:/Python311/python.exe'
+
+Нужны JDK 17, Python 3.11 или новее, Android SDK Platform 36 и Build Tools 36.0.0.
+
+Исходный APK — одиночный TikTok 47.9.1, версия 2024709010, пакет com.zhiliaoapp.musically.
+SHA-256 исходного APK:
+aab40c29ee7686d49585be0cce5794c6514b8e9b30ba53e30f8dc48d6588dd48
+
+Карточка исходного APK:
+https://www.apkmirror.com/apk/tiktok-pte-ltd/tik-tok-including-musical-ly/tiktok-47-9-1-release/tiktok-47-9-1-2-android-apk-download/
+
+При успехе терминал выведет «Built:» и путь к APK. По умолчанию результат сохраняется в build/TikTok-AKT-1.0.0-host.apk. Процесс займёт несколько минут. Ключ в build/ нужен для дальнейших обновлений собственной тестовой сборки.
+
+Для теста используйте Android 8.0+ без установленного пакета com.zhiliaoapp.musically. Из-за отдельной тестовой подписи APK нельзя установить поверх официального TikTok. Подробности и статусы есть в TikTok-AKT-1.0.0-host-report.md.
