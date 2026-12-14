@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 final class ModRegistry {
+    static final String LOCAL_TABS = "now,collection,add,glyphs,settings";
     static final String[] TABS = {
         "Внешний вид", "Экран просмотра", "Жесты", "Плеер", "SponsorBlock",
         "Лента и правила", "Навигация", "Профили", "Приватность",

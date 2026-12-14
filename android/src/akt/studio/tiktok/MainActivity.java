@@ -26,7 +26,7 @@ import java.util.Collections;
 import java.util.List;
 
 public final class MainActivity extends Activity {
-    static final String DEFAULT_TABS = "now,collection,add,glyphs,settings";
+    static final String DEFAULT_TABS = ModRegistry.LOCAL_TABS;
     private enum Page { NOW, COLLECTION, GLYPHS, SETTINGS }
 
     private final Handler handler = new Handler(Looper.getMainLooper());

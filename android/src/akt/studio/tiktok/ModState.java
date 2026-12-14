@@ -64,7 +64,7 @@ final class ModState {
     JSONObject group(String key) { return data.optJSONObject(key); }
     JSONArray array(String key) { return data.optJSONArray(key); }
     String quick() { return safe ? DEFAULT_QUICK : data.optString("quick", DEFAULT_QUICK); }
-    String tabs() { return safe ? MainActivity.DEFAULT_TABS : data.optString("tabs", MainActivity.DEFAULT_TABS); }
+    String tabs() { return safe ? ModRegistry.LOCAL_TABS : data.optString("tabs", ModRegistry.LOCAL_TABS); }
     String base() { return safe ? "Стандарт" : data.optString("active", "Стандарт"); }
     String raw(String field) { return data.optString(field, ""); }
 
@@ -307,7 +307,7 @@ final class ModState {
         validateOrder(root.optString("quick"), DEFAULT_QUICK, true);
         if (root.has("tabs")) {
             String tabs = root.optString("tabs");
-            validateOrder(tabs, MainActivity.DEFAULT_TABS, false);
+            validateOrder(tabs, ModRegistry.LOCAL_TABS, false);
             require(java.util.Arrays.asList(tabs.split(",")).contains("settings"), "Вкладка настроек должна оставаться доступной");
         }
         if (root.has("gestures")) {

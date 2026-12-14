@@ -42,6 +42,7 @@ public final class DemoActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Set<String> seen = new HashSet<>();
     private ModState state;
+    private Uri sourceVideo;
     private SharedPreferences history;
     private AktUi ui;
     private VideoView video;
@@ -68,7 +69,15 @@ public final class DemoActivity extends Activity {
     private final Runnable advance = () -> load(index + 1, true, true);
 
     @Override protected void onCreate(Bundle saved) {
+        if (AktAssets.hosted(this)) setTheme(android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(saved);
+        try {
+            sourceVideo = AktAssets.demo(this);
+        } catch (java.io.IOException error) {
+            android.widget.Toast.makeText(this, "Не удалось открыть встроенный тестовый ролик.", android.widget.Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
         state = new ModState(this);
         history = getSharedPreferences("akt-local-player", MODE_PRIVATE);
         audio = getSystemService(AudioManager.class);
@@ -245,7 +254,7 @@ public final class DemoActivity extends Activity {
         if (foreground) handler.post(tick);
     }
 
-    private Uri videoUri() { return Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.akt_demo); }
+    private Uri videoUri() { return sourceVideo; }
 
     private void stagingLayout(LinearLayout parent, View child) {
         int height = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 245 : 330;
@@ -548,6 +557,8 @@ public final class DemoActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (video != null) video.stopPlayback();
+        if (sourceVideo != null && "file".equals(sourceVideo.getScheme()))
+            new java.io.File(sourceVideo.getPath()).delete();
         super.onDestroy();
     }
 

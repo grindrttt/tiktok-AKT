@@ -53,6 +53,7 @@ public final class ModActivity extends Activity {
     private Button activeProfile;
 
     @Override protected void onCreate(Bundle saved) {
+        if (AktAssets.hosted(this)) setTheme(android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(saved);
         state = new ModState(this);
         if (saved != null) {
@@ -111,13 +112,13 @@ public final class ModActivity extends Activity {
         ui.pad(banner, 14);
         banner.setBackground(ui.brandPanel());
         android.widget.ImageView logo = new android.widget.ImageView(this);
-        logo.setImageResource(R.drawable.akt);
+        AktAssets.icon(logo);
         logo.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
         logo.setBackground(ui.shape(ui.tint, Color.TRANSPARENT, 12));
         logo.setClipToOutline(true);
         logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         banner.addView(logo, new LinearLayout.LayoutParams(ui.dp(42), ui.dp(42)));
-        ui.shareRow(banner, ui.heading(getString(R.string.akt_settings, getString(R.string.app_name)), 25), 10);
+        ui.shareRow(banner, ui.heading(AktAssets.settingsTitle(this), 25), 10);
         ui.stack(page, banner, 0);
         EditText search = ui.input("Искать по названию или номеру", "", 100, InputType.TYPE_CLASS_TEXT);
         ui.stack(page, search, 8);
@@ -179,8 +180,10 @@ public final class ModActivity extends Activity {
             row(items.get(i));
         }
         if (tab == 10) {
-            ui.stack(section, ui.heading("О моде · " + getString(R.string.app_name), 18), 14);
-            label(section, getString(R.string.akt_version) + " · Android 8.0+ · локальная коллекция и плеер публичных постов");
+            ui.stack(section, ui.heading("О моде · " + AktAssets.title(this), 18), 14);
+            label(section, AktAssets.version(this) + (AktAssets.hosted(this)
+                ? " · TikTok 47.9.1 · настройки AKT и локальный тестовый плеер"
+                : " · Android 8.0+ · локальная коллекция и плеер публичных постов"));
         }
         scroll = ui.scroll(page);
         ui.fitSystemBars(scroll);
@@ -233,7 +236,11 @@ public final class ModActivity extends Activity {
         pin.setContentDescription((pinned ? "Открепить " : "Закрепить ") + item.title);
         head.addView(pin);
         ui.stack(row, head, 0);
-        if (item.initial != null) setting(row, item);
+        if (AktAssets.hosted(this) && (item.id == 71 || item.id == 72)) {
+            label(row, "Изменение вкладок штатного TikTok в этом патче недоступно.");
+        } else if (AktAssets.hosted(this) && item.id == 86) {
+            label(row, "Штатные анимации TikTok не контролируются. Экран глифов доступен в приложении-коллекции AKT.");
+        } else if (item.initial != null) setting(row, item);
         else feature(row, item);
         if (item.id == 29) setting(row, ModRegistry.key("gesture.haptic"));
         if (item.id == 7) {
@@ -281,7 +288,10 @@ public final class ModActivity extends Activity {
             toggle.setOnCheckedChangeListener((control, checked) -> {
                 Runnable update = () -> change(() -> state.setting(item.key, Boolean.toString(checked)));
                 if (item.id == 120 && checked) {
-                    ui.alert().setTitle(item.title).setMessage("Приостановит загрузку новых плееров внутри AKT и сохранение новых позиций. Внешний TikTok и его аналитика не контролируются.")
+                    String scope = AktAssets.hosted(this)
+                        ? "Останавливает диагностический запрос AKT и запись истории локальной проверки. Сеть и аналитика TikTok вне области управления."
+                        : "Приостанавливает новые открытия плеера внутри AKT и запись позиций. Сеть и аналитика внешнего TikTok вне области управления.";
+                    ui.alert().setTitle(item.title).setMessage(scope)
                         .setNegativeButton("Отмена", (d, w) -> render()).setOnCancelListener(d -> render())
                         .setPositiveButton("Включить", (d, w) -> update.run()).show();
                 } else update.run();
@@ -296,12 +306,16 @@ public final class ModActivity extends Activity {
         }
         if (expanded || !raw.equals(effective.value))
             label(row, "Действует " + display(item, effective.value) + " · " + effective.source);
-        if (item.id == 106) label(row, "Блокирует новые открытия и повторы плеера внутри AKT. Внешнее приложение и уже открытый плеер не контролируются.");
-        if (item.id == 120 && state.enabled("privacy.private")) label(row, "Применено · пауза новых открытий и отключение записи позиций.");
+        if (item.id == 106) label(row, AktAssets.hosted(this)
+            ? "Блокирует новый диагностический HEAD AKT. Запросами TikTok управляет сам TikTok."
+            : "Блокирует новые открытия и повторы плеера внутри AKT. Внешнее приложение и уже открытый плеер не контролируются.");
+        if (item.id == 120 && state.enabled("privacy.private")) label(row, AktAssets.hosted(this)
+            ? "Применено · пауза проверочного запроса и запись новых позиций отключена в локальной проверке."
+            : "Применено · пауза новых открытий и отключение записи позиций.");
         if (item.id == 72) label(row, "Для навигации AKT. Если выбранная вкладка скрыта, открывается Now.");
         if (item.id == 86) label(row, "Ограничивает анимации экрана глифов AKT.");
         if (item.tab >= 1 && item.tab <= 5) label(row, "Локальный экран проверки" +
-            (Arrays.asList(18, 53, 56).contains(item.id) ? " и встроенный плеер публичных постов" : ""));
+            (!AktAssets.hosted(this) && Arrays.asList(18, 53, 56).contains(item.id) ? " и встроенный плеер публичных постов" : ""));
     }
 
     private static String display(ModRegistry.Item item, String value) {
@@ -337,12 +351,14 @@ public final class ModActivity extends Activity {
             case 65: action = this::schedule; note = "Локальное время, в том числе интервал через полночь."; break;
             case 66: action = this::temporary; note = "Профиль сам перестаёт действовать после заданного срока."; break;
             case 69: case 70: action = () -> transferMenu("profile"); note = "В файле только имя профиля и поддерживаемые параметры."; break;
-            case 71: action = () -> order("Навигация AKT", state.tabs(), MainActivity.DEFAULT_TABS,
+            case 71: action = () -> order("Навигация AKT", state.tabs(), ModRegistry.LOCAL_TABS,
                 new String[]{"Now", "Коллекция", "Добавить", "Глифы", "Настройки"}, value -> state.update("tabs", value));
                 note = "Вкладка настроек должна оставаться доступной."; break;
             case 74: action = () -> jump(ModRegistry.id(12)); note = "Сторона общая с редактором раскладки."; break;
             case 76: case 77: case 78: case 80: action = this::demo; note = "Действия на локальном экране. Для публичного поста доступно копирование ссылки и времени отдельно."; break;
-            case 88: case 89: case 115: case 116: note = "В плеере публичного поста доступны повтор и события Embed Player. Фактический домен доставки и метрики потока интерфейс не раскрывает."; break;
+            case 88: case 89: case 115: case 116: note = AktAssets.hosted(this)
+                ? "Точка управления штатным плеером TikTok пока не подтверждена. Локальный индикатор доступен в демонстрации."
+                : "В плеере публичного поста доступны повтор и события Embed Player. Фактический домен доставки и метрики потока интерфейс не раскрывает."; break;
             case 91: action = () -> { scroll.smoothScrollTo(0, 0); scroll.announceForAccessibility("Поиск находится вверху"); }; note = ""; break;
             case 92: note = "Нажмите звезду рядом с названием параметра."; break;
             case 93: action = this::differences; note = ""; break;
@@ -756,6 +772,10 @@ public final class ModActivity extends Activity {
     }
 
     private String diagnostics() {
+        if (AktAssets.hosted(this)) return "Android ID и ID установки · не читаются кодом AKT.\n"
+            + "Таймкоды привязаны к тестовым роликам. Запросы TikTok вне области управления.\n"
+            + "Пауза диагностических запросов AKT · " + (state.enabled("privacy.pause") ? "включена" : "выключена")
+            + "\nСобытия проверочного запроса · временно в памяти\n" + AktJournal.network();
         return "Android ID и ID установки · не читаются.\nID поста используется локально и передаётся только в URL при открытии публичного поста.\n"
             + "ID/ссылки из коллекции хранятся на устройстве. WebView управляет собственным сетевым контекстом.\n"
             + "Пауза AKT · " + (state.enabled("privacy.pause") ? "включена" : "выключена")
